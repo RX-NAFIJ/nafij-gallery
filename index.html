@@ -542,35 +542,74 @@ async function downloadItem(it){
 const fileInput = document.getElementById('fileInput');
 document.getElementById('fab').onclick = () => fileInput.click();
 
-async function uploadOne(file){
-  const formData = new FormData();
-  formData.append('chat_id', CHAT_ID);
-  formData.append('document', file);
+async function sendToTelegram(file, method, fieldName){
+  return await new Promise((resolve, reject) => {
+    const formData = new FormData();
+    formData.append('chat_id', CHAT_ID);
+    formData.append(fieldName, file, file.name || 'upload');
 
-  const xhr = new XMLHttpRequest();
-  const result = await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.timeout = 120000; // 2 minutes per attempt
+    xhr.ontimeout = () => reject(new Error('টাইমআউট (২ মিনিটের মধ্যে রেসপন্স আসেনি)'));
+    xhr.onerror = () => reject(new Error('নেটওয়ার্ক এরর (কানেকশন ড্রপ হয়েছে)'));
     xhr.onload = () => {
-      try{ resolve(JSON.parse(xhr.responseText)); }
-      catch(err){ reject(err); }
+      if(xhr.status < 200 || xhr.status >= 300){
+        reject(new Error(`HTTP ${xhr.status}: ${xhr.responseText.slice(0,120)}`));
+        return;
+      }
+      try{
+        const parsed = JSON.parse(xhr.responseText);
+        resolve(parsed);
+      }catch(err){
+        reject(new Error(`অপ্রত্যাশিত রেসপন্স (status ${xhr.status}): ${xhr.responseText.slice(0,120)}`));
+      }
     };
-    xhr.onerror = () => reject(new Error('network error'));
-    xhr.open('POST', `https://api.telegram.org/bot${BOT_TOKEN}/sendDocument`);
+    xhr.open('POST', `https://api.telegram.org/bot${BOT_TOKEN}/${method}`);
     xhr.send(formData);
   });
+}
 
-  if(!result.ok) throw new Error(result.description || 'upload failed');
+function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
 
+async function uploadOne(file){
   const isVideo = file.type.startsWith('video');
-  const fileId = result.result.document.file_id;
-  const targetDb = activeTab === 'private' ? privateDb : db;
+  // primary method: sendDocument preserves original quality for any file type.
+  // fallback method: sendVideo/sendPhoto, tried if sendDocument fails for any reason.
+  const attempts = [
+    { method: 'sendDocument', field: 'document' },
+    { method: isVideo ? 'sendVideo' : 'sendPhoto', field: isVideo ? 'video' : 'photo' },
+  ];
 
-  await targetDb.push({
-    fileId,
-    type: isVideo ? 'video' : 'photo',
-    name: file.name,
-    size: file.size,
-    timestamp: Date.now()
-  });
+  let lastErr;
+  for(const attempt of attempts){
+    for(let tryNum = 0; tryNum < 2; tryNum++){
+      try{
+        const result = await sendToTelegram(file, attempt.method, attempt.field);
+        if(!result.ok) throw new Error(result.description || `${attempt.method} ব্যর্থ`);
+
+        const fileId =
+          result.result.document?.file_id ||
+          result.result.video?.file_id ||
+          (result.result.photo ? result.result.photo[result.result.photo.length-1].file_id : null);
+
+        if(!fileId) throw new Error('file_id পাওয়া যায়নি রেসপন্সে');
+
+        const targetDb = activeTab === 'private' ? privateDb : db;
+        await targetDb.push({
+          fileId,
+          type: isVideo ? 'video' : 'photo',
+          name: file.name,
+          size: file.size,
+          timestamp: Date.now()
+        });
+        return; // success — stop trying further methods
+      }catch(err){
+        lastErr = err;
+        await sleep(800); // brief pause before retry
+      }
+    }
+  }
+  throw lastErr;
 }
 
 fileInput.addEventListener('change', async () => {
@@ -590,7 +629,7 @@ fileInput.addEventListener('change', async () => {
     if(!proceed) return;
   }
 
-  let done = 0, failed = 0;
+  let done = 0, failed = 0, lastError = '';
   for(const file of validFiles){
     showToast(`আপলোড হচ্ছে... ${done + failed + 1}/${validFiles.length}`, 8000);
     try{
@@ -598,6 +637,7 @@ fileInput.addEventListener('change', async () => {
       done++;
     }catch(err){
       console.error(err);
+      lastError = err.message || String(err);
       failed++;
     }
   }
@@ -605,7 +645,7 @@ fileInput.addEventListener('change', async () => {
   if(failed === 0){
     showToast(`✅ ${done}টা ফাইল আপলোড সম্পন্ন হয়েছে`);
   } else {
-    showToast(`✅ ${done}টা সফল, ❌ ${failed}টা ব্যর্থ হয়েছে`);
+    showToast(`✅ ${done}টা সফল, ❌ ${failed}টা ব্যর্থ — কারণ: ${lastError}`, 9000);
   }
 });
 </script>
