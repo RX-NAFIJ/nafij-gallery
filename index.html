@@ -119,6 +119,15 @@
   }
   .card-thumb img{width:100%; height:100%; object-fit:cover;}
   .thumb-icon{font-size:34px; opacity:0.6;}
+  .play-overlay{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-size:18px; color:#fff; background:rgba(0,0,0,0.15);
+    text-shadow:0 2px 8px rgba(0,0,0,0.6); pointer-events:none;
+  }
+  .play-overlay::before{
+    content:''; position:absolute; width:36px; height:36px; border-radius:50%;
+    background:rgba(0,0,0,0.35); backdrop-filter:blur(2px);
+  }
   .badge{
     position:absolute; top:8px; left:8px; font-size:10.5px; padding:3px 8px; border-radius:20px; font-weight:600;
   }
@@ -470,6 +479,20 @@ function render(){
         thumb.querySelector('.thumb-icon')?.remove();
         thumb.appendChild(img);
       });
+    } else if(it.type==='video' && it.thumbFileId){
+      resolveFileUrl(it.thumbFileId).then(url=>{
+        if(!url) return;
+        const thumb = document.getElementById(`thumb-${id}`);
+        if(!thumb) return;
+        const img = document.createElement('img');
+        img.src = url;
+        thumb.querySelector('.thumb-icon')?.remove();
+        thumb.appendChild(img);
+        const play = document.createElement('span');
+        play.className = 'play-overlay';
+        play.textContent = '▶';
+        thumb.appendChild(play);
+      });
     }
   }
 
@@ -573,12 +596,12 @@ function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
 
 async function uploadOne(file){
   const isVideo = file.type.startsWith('video');
-  // primary method: sendDocument preserves original quality for any file type.
-  // fallback method: sendVideo/sendPhoto, tried if sendDocument fails for any reason.
-  const attempts = [
-    { method: 'sendDocument', field: 'document' },
-    { method: isVideo ? 'sendVideo' : 'sendPhoto', field: isVideo ? 'video' : 'photo' },
-  ];
+  // For video: try sendVideo first (Telegram auto-generates a thumbnail this way),
+  // fall back to sendDocument (preserves original quality, but no auto-thumbnail).
+  // For photo: sendDocument first (original quality), sendPhoto as fallback.
+  const attempts = isVideo
+    ? [ { method: 'sendVideo', field: 'video' }, { method: 'sendDocument', field: 'document' } ]
+    : [ { method: 'sendDocument', field: 'document' }, { method: 'sendPhoto', field: 'photo' } ];
 
   let lastErr;
   for(const attempt of attempts){
@@ -594,14 +617,23 @@ async function uploadOne(file){
 
         if(!fileId) throw new Error('file_id পাওয়া যায়নি রেসপন্সে');
 
+        // capture auto-generated thumbnail if Telegram provided one (video/document thumb)
+        const thumbFileId =
+          result.result.video?.thumb?.file_id ||
+          result.result.document?.thumb?.file_id ||
+          null;
+
         const targetDb = activeTab === 'private' ? privateDb : db;
-        await targetDb.push({
+        const record = {
           fileId,
           type: isVideo ? 'video' : 'photo',
           name: file.name,
           size: file.size,
           timestamp: Date.now()
-        });
+        };
+        if(thumbFileId) record.thumbFileId = thumbFileId;
+
+        await targetDb.push(record);
         return; // success — stop trying further methods
       }catch(err){
         lastErr = err;
