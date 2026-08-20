@@ -209,19 +209,62 @@
   }
   #toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
 
-  /* Modal */
+  /* Modal — fullscreen gallery-style viewer */
   #modal{
-    position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:30; display:none;
-    align-items:center; justify-content:center; padding:20px; backdrop-filter:blur(6px);
+    position:fixed; inset:0; background:#000; z-index:30; display:none;
+    align-items:center; justify-content:center; padding:0;
   }
   #modal.show{display:flex;}
-  .modal-content{max-width:92vw; max-height:82vh; border-radius:16px; overflow:hidden;}
-  .modal-content img, .modal-content video{max-width:92vw; max-height:82vh; display:block; border-radius:16px;}
-  #modalClose{
-    position:absolute; top:22px; right:22px; width:42px; height:42px; border-radius:50%;
-    background:var(--glass); border:1px solid var(--glass-brd); color:var(--text); font-size:20px;
-    cursor:pointer; display:flex; align-items:center; justify-content:center;
+  .modal-content{
+    width:100vw; height:100vh; display:flex; align-items:center; justify-content:center;
+    overflow:hidden; touch-action:pan-y;
   }
+  .modal-content img, .modal-content video{
+    max-width:100vw; max-height:100vh; width:auto; height:auto; display:block; object-fit:contain;
+  }
+  #modalClose{
+    position:absolute; top:18px; right:18px; width:42px; height:42px; border-radius:50%;
+    background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.2); color:#fff; font-size:20px;
+    cursor:pointer; display:flex; align-items:center; justify-content:center; z-index:2;
+  }
+  .modal-nav{
+    position:absolute; top:50%; transform:translateY(-50%); width:46px; height:46px; border-radius:50%;
+    background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.2); color:#fff; font-size:20px;
+    cursor:pointer; display:none; align-items:center; justify-content:center; z-index:2;
+  }
+  .modal-nav.show{display:flex;}
+  #modalPrev{left:14px;}
+  #modalNext{right:14px;}
+  #modalCounter{
+    position:absolute; top:22px; left:50%; transform:translateX(-50%); color:rgba(255,255,255,0.7);
+    font-size:12.5px; background:rgba(255,255,255,0.1); padding:5px 12px; border-radius:20px; z-index:2;
+  }
+
+  /* ---------- CUSTOM CONFIRM POPUP ---------- */
+  #customConfirmModal{
+    display:none; position:fixed; inset:0; z-index:55; background:rgba(5,5,9,0.85);
+    backdrop-filter:blur(8px); align-items:center; justify-content:center; padding:24px;
+  }
+  #customConfirmModal.show{display:flex;}
+  .confirm-card{
+    width:100%; max-width:320px; background:rgba(15,13,20,0.96); border:1px solid var(--glass-brd);
+    border-radius:24px; padding:28px 24px; text-align:center; animation:popIn .25s ease;
+  }
+  @keyframes popIn{from{opacity:0; transform:scale(0.92) translateY(10px);} to{opacity:1; transform:scale(1) translateY(0);}}
+  .confirm-icon{
+    width:52px; height:52px; margin:0 auto 14px; border-radius:50%;
+    background:rgba(248,113,113,0.15); border:1px solid rgba(248,113,113,0.3);
+    display:flex; align-items:center; justify-content:center; font-size:22px;
+  }
+  #confirmMessage{font-size:13.5px; color:var(--text); line-height:1.6; margin-bottom:20px;}
+  .confirm-actions{display:flex; gap:10px;}
+  .confirm-actions button{
+    flex:1; padding:12px 0; border-radius:12px; border:none; font-size:13.5px; font-weight:600; cursor:pointer;
+    font-family:inherit;
+  }
+  #confirmCancelBtn{background:var(--glass); color:var(--sub); border:1px solid var(--glass-brd) !important;}
+  #confirmOkBtn{background:linear-gradient(135deg,var(--danger),#fca5a5); color:#2a0a0a;}
+
   .spinner{
     width:22px; height:22px; border:3px solid rgba(255,255,255,0.2); border-top-color:var(--cyan);
     border-radius:50%; animation:spin .8s linear infinite; margin:0 auto;
@@ -439,7 +482,22 @@
 
 <div id="modal">
   <button id="modalClose">✕</button>
+  <div id="modalCounter"></div>
+  <button class="modal-nav" id="modalPrev">‹</button>
   <div class="modal-content" id="modalContent"></div>
+  <button class="modal-nav" id="modalNext">›</button>
+</div>
+
+<!-- CUSTOM CONFIRM POPUP -->
+<div id="customConfirmModal">
+  <div class="confirm-card">
+    <div class="confirm-icon">🗑️</div>
+    <p id="confirmMessage"></p>
+    <div class="confirm-actions">
+      <button id="confirmCancelBtn">বাতিল</button>
+      <button id="confirmOkBtn">ডিলিট করো</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -509,6 +567,31 @@ function tryLogin(){
 }
 document.getElementById('loginBtn').onclick = tryLogin;
 pwInput.addEventListener('keydown', e => { if(e.key==='Enter') tryLogin(); });
+
+// ---------- CUSTOM CONFIRM POPUP (replaces browser confirm()) ----------
+function customConfirm(message, opts={}){
+  const { okText = 'ডিলিট করো', icon = '🗑️' } = opts;
+  const modalEl = document.getElementById('customConfirmModal');
+  document.getElementById('confirmMessage').textContent = message;
+  document.getElementById('confirmOkBtn').textContent = okText;
+  document.querySelector('.confirm-icon').textContent = icon;
+  modalEl.classList.add('show');
+
+  return new Promise(resolve => {
+    const okBtn = document.getElementById('confirmOkBtn');
+    const cancelBtn = document.getElementById('confirmCancelBtn');
+    function cleanup(result){
+      modalEl.classList.remove('show');
+      okBtn.removeEventListener('click', onOk);
+      cancelBtn.removeEventListener('click', onCancel);
+      resolve(result);
+    }
+    function onOk(){ cleanup(true); }
+    function onCancel(){ cleanup(false); }
+    okBtn.addEventListener('click', onOk);
+    cancelBtn.addEventListener('click', onCancel);
+  });
+}
 
 document.getElementById('logoutBtn').onclick = () => {
   sessionStorage.removeItem('vault_auth');
@@ -703,6 +786,7 @@ function renderMgmtList(){
         if(!thumbEl) return;
         const img = document.createElement('img');
         img.src = url;
+        thumbEl.querySelectorAll('img, .play-overlay').forEach(el => el.remove()); // guard against duplicate async renders
         thumbEl.querySelector('.mgmt-thumb-icon')?.remove();
         thumbEl.appendChild(img);
         if(it.type === 'video'){
@@ -732,7 +816,7 @@ function renderMgmtList(){
       const id = b.dataset.id;
       const it = source[id];
       if(!it) return;
-      const proceed = confirm(`"${it.name||'ফাইলটি'}" ডিলিট করবে? এটা আর ফেরত আনা যাবে না।`);
+      const proceed = await customConfirm(`"${it.name||'ফাইলটি'}" ডিলিট করবে? এটা আর ফেরত আনা যাবে না।`);
       if(!proceed) return;
       try{
         await mgmtTargetDb().child(id).remove();
@@ -756,7 +840,7 @@ document.getElementById('adminBulkCancelBtn').onclick = () => {
 
 document.getElementById('adminBulkDeleteBtn').onclick = async () => {
   if(mgmtSelectedIds.size === 0) return;
-  const proceed = confirm(`${mgmtSelectedIds.size}টা ফাইল ডিলিট করবে? এটা আর ফেরত আনা যাবে না।`);
+  const proceed = await customConfirm(`${mgmtSelectedIds.size}টা ফাইল ডিলিট করবে? এটা আর ফেরত আনা যাবে না।`);
   if(!proceed) return;
 
   const source = mgmtSourceItems();
@@ -894,7 +978,7 @@ function render(){
   }
   empty.style.display='none';
 
-  for(const [id, it] of list){
+  list.forEach(([id, it], idx) => {
     const card = document.createElement('div');
     card.className='card';
     card.innerHTML = `
@@ -905,7 +989,7 @@ function render(){
       <div class="card-body">
         <div class="card-name">${escapeHtml(it.name||'ফাইল')}</div>
         <div class="card-actions">
-          <button class="btn-preview" data-id="${id}">প্রিভিউ</button>
+          <button class="btn-preview" data-id="${id}" data-idx="${idx}">প্রিভিউ</button>
           <button class="btn-download" data-id="${id}">ডাউনলোড</button>
         </div>
       </div>
@@ -919,6 +1003,7 @@ function render(){
         if(!thumb) return;
         const img = document.createElement('img');
         img.src = url;
+        thumb.querySelectorAll('img, .play-overlay').forEach(el => el.remove()); // guard against duplicate async renders
         thumb.querySelector('.thumb-icon')?.remove();
         thumb.appendChild(img);
       });
@@ -929,6 +1014,7 @@ function render(){
         if(!thumb) return;
         const img = document.createElement('img');
         img.src = url;
+        thumb.querySelectorAll('img, .play-overlay').forEach(el => el.remove()); // guard against duplicate async renders
         thumb.querySelector('.thumb-icon')?.remove();
         thumb.appendChild(img);
         const play = document.createElement('span');
@@ -937,10 +1023,12 @@ function render(){
         thumb.appendChild(play);
       });
     }
-  }
+  });
+
+  previewList = list; // keep in sync for fullscreen prev/next navigation
 
   grid.querySelectorAll('.btn-preview').forEach(b=>{
-    b.onclick = () => openPreview(sourceItems[b.dataset.id]);
+    b.onclick = () => openPreviewAt(parseInt(b.dataset.idx, 10));
   });
   grid.querySelectorAll('.btn-download').forEach(b=>{
     b.onclick = () => downloadItem(sourceItems[b.dataset.id]);
@@ -964,20 +1052,51 @@ async function resolveFileUrl(fileId){
 // ---------- PREVIEW MODAL ----------
 const modal = document.getElementById('modal');
 const modalContent = document.getElementById('modalContent');
+const modalPrev = document.getElementById('modalPrev');
+const modalNext = document.getElementById('modalNext');
+const modalCounter = document.getElementById('modalCounter');
 document.getElementById('modalClose').onclick = closeModal;
 modal.addEventListener('click', e => { if(e.target===modal) closeModal(); });
+
+let previewList = [];   // [id, item][] currently shown in the grid — for prev/next navigation
+let previewIndex = 0;
 
 function closeModal(){
   modal.classList.remove('show');
   modalContent.innerHTML='';
 }
 
+function openPreviewAt(idx){
+  if(idx < 0 || idx >= previewList.length) return;
+  previewIndex = idx;
+  openPreview(previewList[idx][1]);
+}
+
+modalPrev.onclick = () => openPreviewAt(previewIndex - 1);
+modalNext.onclick = () => openPreviewAt(previewIndex + 1);
+
+// swipe left/right to move between items (fullscreen gallery-style)
+let touchStartX = 0;
+modalContent.addEventListener('touchstart', e => { touchStartX = e.changedTouches[0].clientX; }, {passive:true});
+modalContent.addEventListener('touchend', e => {
+  const dx = e.changedTouches[0].clientX - touchStartX;
+  if(Math.abs(dx) < 50) return; // ignore small taps/drags
+  if(dx < 0) openPreviewAt(previewIndex + 1); // swipe left -> next
+  else openPreviewAt(previewIndex - 1);       // swipe right -> prev
+}, {passive:true});
+
 async function openPreview(it){
-  modalContent.innerHTML = '<div class="spinner" style="margin-top:40vh"></div>';
+  modalContent.innerHTML = '<div class="spinner"></div>';
   modal.classList.add('show');
+
+  const hasMultiple = previewList.length > 1;
+  modalPrev.classList.toggle('show', hasMultiple && previewIndex > 0);
+  modalNext.classList.toggle('show', hasMultiple && previewIndex < previewList.length - 1);
+  modalCounter.textContent = hasMultiple ? `${previewIndex + 1} / ${previewList.length}` : '';
+
   const url = await resolveFileUrl(it.fileId);
   if(!url){
-    modalContent.innerHTML = '<p style="color:#fff;padding:20px">লোড করা যায়নি — ফাইলটি হয়তো ২০MB এর বড় (Telegram লিমিট)</p>';
+    modalContent.innerHTML = '<p style="color:#fff;padding:20px;text-align:center">লোড করা যায়নি — ফাইলটি হয়তো ২০MB এর বড় (Telegram লিমিট)</p>';
     return;
   }
   if(it.type==='photo'){
@@ -1102,7 +1221,7 @@ fileInput.addEventListener('change', async () => {
 
   const bigFiles = validFiles.filter(f => f.size > MAX_TG_DOWNLOAD);
   if(bigFiles.length){
-    const proceed = confirm(`${bigFiles.length}টা ফাইল ২০MB এর বড়। Telegram Bot API-তে ২০MB এর বড় ফাইল প্রিভিউ/ডাউনলোড করা যায় না। তাও কি আপলোড করবে?`);
+    const proceed = await customConfirm(`${bigFiles.length}টা ফাইল ২০MB এর বড়। Telegram Bot API-তে ২০MB এর বড় ফাইল প্রিভিউ/ডাউনলোড করা যায় না। তাও কি আপলোড করবে?`, {okText:'আপলোড করো', icon:'⚠️'});
     if(!proceed) return;
   }
 
